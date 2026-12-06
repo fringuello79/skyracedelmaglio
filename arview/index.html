@@ -68,7 +68,7 @@ button{font:inherit;color:inherit}
 @media (orientation:landscape) and (max-height:520px){#pannello{width:min(680px,calc(100% - var(--dx) - var(--sx)));display:grid;grid-template-columns:1fr 1fr;column-gap:18px;row-gap:7px;align-items:start;padding-top:8px;padding-bottom:9px}}
 .riga{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .riga>span{font:500 10.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;opacity:.75;width:100%}
-.tinta{width:28px;height:28px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
+.tinta{width:26px;height:26px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
 .tinta[aria-pressed="true"]{box-shadow:0 0 0 2px var(--avorio)}
 .via{display:inline-flex;align-items:center;gap:5px}
 .punto{width:20px;height:20px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
@@ -212,7 +212,7 @@ const DECLINAZIONE = 4.0;      // gradi est, Marsica 2026: nord vero = nord magn
 const GEOIDE = 46;             // m: Android da' la quota sull'ellissoide, iOS sul livello del mare
 const FOV_BASE = 64;           // gradi sul lato lungo dell'immagine video (si regola pizzicando)
 const TINTE = [['Arancione', '#ff7a1a'], ['Giallo', '#ffe11a'], ['Rosso', '#ff2d3d'], ['Magenta', '#ff2fd0'],
-               ['Ciano', '#19e0ff'], ['Verde', '#7dff3a'], ['Bianco', '#ffffff']];
+               ['Blu', '#2f80ff'], ['Ciano', '#19e0ff'], ['Verde', '#7dff3a'], ['Bianco', '#ffffff']];
 const SPESSORI = [['Sottile', 3], ['Medio', 5], ['Spesso', 8]];
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const ANDROID = /Android/i.test(navigator.userAgent);
