@@ -65,10 +65,14 @@ button{font:inherit;color:inherit}
   padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 #pannello[hidden]{display:none}
 @media (orientation:landscape){#pannello{width:min(430px,calc(100% - var(--dx) - var(--sx)))}}
+@media (orientation:landscape) and (max-height:520px){#pannello{width:min(680px,calc(100% - var(--dx) - var(--sx)));display:grid;grid-template-columns:1fr 1fr;column-gap:18px;row-gap:9px;align-items:start}}
 .riga{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .riga>span{font:500 10.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;opacity:.75;width:100%}
 .tinta{width:28px;height:28px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
 .tinta[aria-pressed="true"]{box-shadow:0 0 0 2px var(--avorio)}
+.via{display:inline-flex;align-items:center;gap:5px}
+.punto{width:20px;height:20px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
+.punto[aria-pressed="true"]{box-shadow:0 0 0 2px var(--avorio)}
 .pill{height:30px;border-radius:15px;border:1px solid var(--filo);background:transparent;cursor:pointer;font:500 12px var(--f-display);letter-spacing:.06em;text-transform:uppercase;padding:0 11px}
 .pill[hidden]{display:none}
 .pill[aria-pressed="true"]{background:var(--avorio);color:var(--bosco);border-color:var(--avorio)}
@@ -88,7 +92,8 @@ button{font:inherit;color:inherit}
 <button id="t-menu" type="button" aria-label="Opzioni" aria-expanded="false" aria-controls="pannello" title="Opzioni" hidden>
   <svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.6"/><circle cx="15" cy="16" r="2.6"/></svg></button>
 <div id="pannello" hidden>
-  <div class="riga" id="tinte"><span>Colore del percorso</span></div>
+  <div class="riga" id="vie"><span>Percorsi</span></div>
+  <div class="riga" id="tinte"><span id="tinte-t">Colore</span></div>
   <div class="riga" id="spessori"><span>Spessore</span></div>
   <div class="riga"><span>Mostra</span>
     <button class="pill" id="t-nascosti" type="button" aria-pressed="false">Tratti nascosti</button>
@@ -156,6 +161,7 @@ button{font:inherit;color:inherit}
       <li><b>Con due dita</b> pizzica per adattare la scala alla fotocamera e ruota per raddrizzare l'orizzonte. La scala resta salvata sul telefono.</li>
       <li><b>Bussola</b>: dopo l'allineamento a mano resta bloccata e lavora solo il giroscopio. Dal menu in alto a destra la riattivi.</li>
       <li><b>In aereo</b> allinea in volo livellato: in virata l'orizzonte del telefono sbanda e il percorso si sposta finché non torni dritto.</li>
+      <li>Dal menu scegli quali <b>percorsi</b> vedere (Skyrace del Maglio, L'Alba dei Marsi 21 e 12 km): il nome li accende o spegne, il pallino ne sceglie il colore.</li>
       <li>Il tratto coperto dalla montagna non si vede, come dal vero. Dal menu, «Tratti nascosti» lo mostra in trasparenza. I lampi sul tracciato corrono nel senso di gara.</li>
       <li><b>iPhone</b>: per il tutto schermo usa Condividi, poi «Aggiungi alla schermata Home».</li>
     </ul>
@@ -163,7 +169,7 @@ button{font:inherit;color:inherit}
       <button class="bottone" id="b-chiudi" type="button">Ho capito</button>
       <button class="bottone secondo" id="b-diag" type="button">Diagnostica</button>
     </div>
-    <p class="nota">Terreno: Tinitaly 1.1 (INGV, CC BY 4.0). Traccia ufficiale SRM 2026.</p>
+    <p class="nota">Terreno: Tinitaly 1.1 (INGV, CC BY 4.0). Tracce: SRM 2026 e L'Alba dei Marsi 12 e 21 km.</p>
   </div>
 </div>
 
@@ -194,7 +200,7 @@ const memo = {
 // ---------- stato ----------
 const ST = {
   modo: 'attesa',                 // attesa | live | demo
-  tinta: memo.leggi('tinta', TINTE[0][1]),
+  modifica: 'srm',                // percorso a cui si applica la scelta del colore
   spessore: +memo.leggi('spessore', 5),
   fov: +memo.leggi('fov', FOV_BASE),
   yaw: 0, pitch: 0, roll: 0,      // allineamento a mano (radianti)
@@ -247,7 +253,7 @@ function matMul(a, b) {
 }
 
 // ---------- dati: georeferenziazione, terreno, percorso ----------
-let D = null, GEO = null, GR = null, ROUTE = null, NSEG = 0, ETI = [];
+let D = null, GEO = null, GR = null, VIE = [], ETI = [];
 const mondoDaLatLon = (lat, lon) => [(lon - GEO.lon0) * GEO.mlon, (lat - GEO.lat0) * GEO.mlat];   // -> [est, nord]
 function suolo(E, N) {                                     // quota del terreno (m) oppure NaN fuori griglia
   const dE = E - GEO.tx, dN = N - GEO.ty, den = GEO.ar * GEO.ar + GEO.ai * GEO.ai;
@@ -264,14 +270,19 @@ async function caricaDati() {
   const bin = atob(D.grid.b64), u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   GR = Object.assign({}, D.grid, { h: new Uint16Array(u8.buffer) }); delete GR.b64;
-  const n = D.route.length / 3; ROUTE = new Float32Array(n * 4); NSEG = n - 1;
-  for (let i = 0; i < n; i++) { ROUTE[i * 4] = D.route[i * 3]; ROUTE[i * 4 + 1] = D.route[i * 3 + 2] + 0.6; ROUTE[i * 4 + 2] = -D.route[i * 3 + 1]; ROUTE[i * 4 + 3] = D.rkm[i]; }
+  VIE = D.vie.map((v, k) => {               // ogni percorso: punti [est, quota, sud, km] e le sue scelte salvate
+    const n = v.pts.length / 3, buf = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) { buf[i * 4] = v.pts[i * 3]; buf[i * 4 + 1] = v.pts[i * 3 + 2] + 0.6; buf[i * 4 + 2] = -v.pts[i * 3 + 1]; buf[i * 4 + 3] = v.km[i]; }
+    let tinta = memo.leggi('tinta-' + v.id, k === 0 ? memo.leggi('tinta', v.tinta) : v.tinta);
+    if (!TINTE.some(t => t[1] === tinta)) tinta = v.tinta;
+    return { id: v.id, nome: v.nome, breve: v.breve, buf, nseg: n - 1, tinta, on: memo.leggi('via-' + v.id, k === 0 ? '1' : '0') === '1', vao: null };
+  });
   ETI = D.labels.map(l => ({ ...l, pos: [l.e, l.h + (l.k === 'vetta' ? 4 : 8), -l.n], vis: false, occ: false }));
 }
 
 // ---------- WebGL ----------
 const canvas = $('#gl');
-let gl = null, PR = {}, TER = null, LIN = null, FB = null, SCALA = 1, LARG = 0, ALT = 0;
+let gl = null, PR = {}, TER = null, ANG = null, FB = null, SCALA = 1, LARG = 0, ALT = 0;
 const VS_TER = `#version 300 es
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN;
 uniform mat4 uPV; out vec3 vW; out vec3 vN;
@@ -396,13 +407,14 @@ function avviaGL() {
   gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 4, 0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
   // percorso: un rettangolo per segmento, allargato in pixel nello shader
-  LIN = { vao: gl.createVertexArray() };
-  gl.bindVertexArray(LIN.vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, ROUTE, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(1, 1);
-  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 16, 16); gl.vertexAttribDivisor(2, 1);
+  ANG = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, ANG); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+  for (const v of VIE) {
+    v.vao = gl.createVertexArray(); gl.bindVertexArray(v.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, ANG); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v.buf, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 16, 0); gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 16, 16); gl.vertexAttribDivisor(2, 1);
+  }
   gl.bindVertexArray(null);
   PR.vuoto = gl.createVertexArray();
   FB = null; LARG = 0; misura();
@@ -564,13 +576,18 @@ function fotogramma(ora) {
   }
   const u = PR.lin.u, px = LARG / canvas.clientWidth;
   gl.useProgram(PR.lin.p); gl.uniformMatrix4fv(u.uV, false, V); gl.uniformMatrix4fv(u.uP, false, P);
-  gl.uniform2f(u.uMezzo, LARG / 2, ALT / 2); gl.uniform1f(u.uLarg, ST.spessore * px); gl.uniform1f(u.uBordo, 1.6 * px);
+  gl.uniform2f(u.uMezzo, LARG / 2, ALT / 2); gl.uniform1f(u.uBordo, 1.6 * px);
   gl.uniform1f(u.uFuoco, ALT / 2 / Math.tan(fovy / 2)); gl.uniform1f(u.uVicino, vicino);
-  gl.uniform1i(u.uProf, 0); gl.uniform2i(u.uDim, LARG, ALT); gl.uniform3fv(u.uTinta, rgb(ST.tinta));
+  gl.uniform1i(u.uProf, 0); gl.uniform2i(u.uDim, LARG, ALT);
   gl.uniform1f(u.uTempo, (ora - ST.t0) / 1000); gl.uniform1f(u.uVelato, ST.nascosti ? 0.3 : 0);
-  gl.bindVertexArray(LIN.vao);
-  gl.uniform1f(u.uPasso, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, NSEG);
-  gl.uniform1f(u.uPasso, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, NSEG);
+  const accesi = VIE.filter(v => v.on);
+  for (const v of accesi) {                 // dove due percorsi coincidono, quello disegnato dopo e' piu' sottile: si vedono entrambi i colori
+    const sopra = v.id !== 'srm' && accesi.filter(o => o.id !== 'srm').indexOf(v) > 0;
+    gl.uniform1f(u.uLarg, ST.spessore * px * (sopra ? 0.5 : 1)); gl.uniform3fv(u.uTinta, rgb(v.tinta));
+    gl.bindVertexArray(v.vao);
+    gl.uniform1f(u.uPasso, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, v.nseg);
+    gl.uniform1f(u.uPasso, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, v.nseg);
+  }
   gl.bindVertexArray(null);
   etichette(ora);
 }
@@ -583,6 +600,7 @@ function creaEtichette() {
     const t = document.createElement('span'); t.className = 't'; t.textContent = e.t; d.appendChild(t);
     if (e.s) { const s = document.createElement('span'); s.className = 's'; s.textContent = e.s; d.appendChild(s); }
     d.appendChild(document.createElement('i')); strato.appendChild(d); e.el = d; e.w = d.offsetWidth; e.hh = d.offsetHeight;
+    e.via = e.v ? VIE.find(v => v.id === e.v) : null;
   }
 }
 function coperta(c, p) {                  // il terreno copre la linea di vista fra la camera e il punto?
@@ -598,7 +616,7 @@ function etichette(ora) {
     const fissi = presi.length;
     for (const e of ETI) {
       const p = e.pos, m = CAM.PV, cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
-      e.cand = false; if (cw < 5) continue;
+      e.cand = false; if (cw < 5 || (e.via && !e.via.on)) continue;
       const x = ((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / cw * 0.5 + 0.5) * w, y = (0.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / cw * 0.5) * h;
       if (x - e.w / 2 < 4 || x + e.w / 2 > w - 4 || y - e.hh < 4 || y > h - 4) continue;
       if (cw > (e.k === 'vetta' ? 70000 : 30000)) continue;
@@ -631,16 +649,18 @@ function aggiornaStato() {
   if (ST.modo !== 'live') { el.textContent = ''; return; }
   if (!GPS.ha) { el.textContent = 'Cerco la posizione GPS…'; return; }
   if (!SE.rel) { el.textContent = 'Aspetto i sensori di movimento…'; return; }
-  let best = 1e18, km = 0;
-  for (let i = 0; i < NSEG; i++) {
-    const ax = ROUTE[i * 4], an = -ROUTE[i * 4 + 2], bx = ROUTE[i * 4 + 4], bn = -ROUTE[i * 4 + 6], dx = bx - ax, dn = bn - an, l2 = dx * dx + dn * dn;
+  const accesi = VIE.filter(v => v.on), q = GPS.mostra ? GPS.mostra[1] : GPS.alt;
+  if (!accesi.length) { el.innerHTML = `Nessun percorso acceso · quota ${it(Math.round(q))} m`; return; }
+  let best = 1e18, km = 0, chi = accesi[0];
+  for (const v of accesi) for (let i = 0, R = v.buf; i < v.nseg; i++) {
+    const ax = R[i * 4], an = -R[i * 4 + 2], bx = R[i * 4 + 4], bn = -R[i * 4 + 6], dx = bx - ax, dn = bn - an, l2 = dx * dx + dn * dn;
     const t = l2 ? Math.max(0, Math.min(1, ((GPS.E - ax) * dx + (GPS.N - an) * dn) / l2)) : 0, d = (ax + dx * t - GPS.E) ** 2 + (an + dn * t - GPS.N) ** 2;
-    if (d < best) { best = d; km = ROUTE[i * 4 + 3] + (ROUTE[i * 4 + 7] - ROUTE[i * 4 + 3]) * t; }
+    if (d < best) { best = d; chi = v; km = R[i * 4 + 3] + (R[i * 4 + 7] - R[i * 4 + 3]) * t; }
   }
-  const d = Math.sqrt(best), q = GPS.mostra ? GPS.mostra[1] : GPS.alt;
-  const dove = d < 35 ? `<b>Sei sul percorso</b> · km ${it(km, 1)}` : d < 1000 ? `Percorso a <b>${it(Math.round(d / 10) * 10)} m</b>` : `Percorso a <b>${it(d / 1000, 1)} km</b>`;
+  const d = Math.sqrt(best), cosa = accesi.length > 1 || chi.id !== 'srm' ? chi.breve : 'Percorso';
+  const dove = d < 35 ? `<b>Sei sul percorso</b>${cosa === 'Percorso' ? '' : ' ' + chi.breve} · km ${it(km, 1)}` : d < 1000 ? `${cosa} a <b>${it(Math.round(d / 10) * 10)} m</b>` : `${cosa} a <b>${it(d / 1000, 1)} km</b>`;
   el.innerHTML = `${dove} · quota ${it(Math.round(q))} m · ±${it(Math.round(GPS.acc))} m`;
-  if (d > 80000 && !aggiornaStato.detto) { aggiornaStato.detto = true; avvisa(`Sei a ${it(d / 1000)} km dal percorso: da qui il tracciato è troppo lontano per vederlo. Nel menu iniziale c'è la demo.`, 9000); }
+  if (d > 80000 && !aggiornaStato.detto) { aggiornaStato.detto = true; avvisa(`Sei a ${it(d / 1000)} km dal percorso: da qui il tracciato è troppo lontano per vederlo. Ricaricando la pagina trovi la demo.`, 9000); }
 }
 setInterval(aggiornaStato, 500);
 function diagnostica() {
@@ -689,18 +709,35 @@ scena.addEventListener('wheel', e => { e.preventDefault(); ST.fov = Math.max(35,
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, e => e.preventDefault());
 
 // ---------- comandi ----------
+const viaInModifica = () => VIE.find(v => v.id === ST.modifica) || VIE[0];
 function applicaTinta() {
-  document.documentElement.style.setProperty('--trac', ST.tinta);
-  document.querySelectorAll('.tinta').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === ST.tinta ? 'true' : 'false'));
+  const m = viaInModifica();
+  if (VIE.length) document.documentElement.style.setProperty('--trac', VIE[0].tinta);
+  document.querySelectorAll('.tinta').forEach(b => b.setAttribute('aria-pressed', m && b.dataset.c === m.tinta ? 'true' : 'false'));
+  if (m) $('#tinte-t').textContent = 'Colore · ' + m.breve;
+  for (const v of VIE) if (v.punto) {
+    v.punto.style.background = v.tinta; v.punto.setAttribute('aria-pressed', v === m ? 'true' : 'false'); v.tasto.setAttribute('aria-pressed', v.on ? 'true' : 'false');
+  }
+  for (const e of ETI) if (e.el && e.via) e.el.style.setProperty('--trac', e.via.tinta);
   document.querySelectorAll('.spess').forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === ST.spessore ? 'true' : 'false'));
 }
 for (const [nome, c] of TINTE) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tinta'; b.style.background = c; b.dataset.c = c; b.setAttribute('aria-label', nome); b.title = nome;
-  b.onclick = () => { ST.tinta = c; memo.scrivi('tinta', c); applicaTinta(); }; $('#tinte').appendChild(b); }
+  b.onclick = () => { const m = viaInModifica(); if (!m) return; m.tinta = c; memo.scrivi('tinta-' + m.id, c); applicaTinta(); }; $('#tinte').appendChild(b); }
 for (const [nome, w] of SPESSORI) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pill spess'; b.textContent = nome; b.dataset.w = w;
   b.onclick = () => { ST.spessore = w; memo.scrivi('spessore', w); applicaTinta(); }; $('#spessori').appendChild(b); }
-if (!TINTE.some(t => t[1] === ST.tinta)) ST.tinta = TINTE[0][1];
 if (!SPESSORI.some(s => s[1] === ST.spessore)) ST.spessore = 5;
 applicaTinta();
+function creaVie() {                      // una riga per percorso: pallino = scegli il colore, nome = accendi o spegni
+  for (const v of VIE) {
+    const g = document.createElement('div'); g.className = 'via';
+    v.punto = document.createElement('button'); v.punto.type = 'button'; v.punto.className = 'punto'; v.punto.setAttribute('aria-label', 'Scegli il colore di ' + v.nome); v.punto.title = 'Colore';
+    v.punto.onclick = () => { ST.modifica = v.id; applicaTinta(); };
+    v.tasto = document.createElement('button'); v.tasto.type = 'button'; v.tasto.className = 'pill'; v.tasto.textContent = v.breve; v.tasto.title = v.nome;
+    v.tasto.onclick = () => { v.on = !v.on; memo.scrivi('via-' + v.id, v.on ? '1' : '0'); if (v.on) ST.modifica = v.id; applicaTinta(); aggiornaStato(); };
+    g.appendChild(v.punto); g.appendChild(v.tasto); $('#vie').appendChild(g);
+  }
+  applicaTinta();
+}
 function menu(aperto) { $('#pannello').hidden = !aperto; $('#t-menu').setAttribute('aria-expanded', aperto ? 'true' : 'false'); }
 $('#t-menu').onclick = () => menu($('#pannello').hidden);
 $('#t-nascosti').setAttribute('aria-pressed', ST.nascosti ? 'true' : 'false');
@@ -765,7 +802,7 @@ $('#b-demo').onclick = () => { video.hidden = true; entra('demo'); avvisa('Demo:
 
 // prove da console, come SRMPOS.finta: SRMAR.finta(lat, lon, quota, direzione, inclinazione)
 window.SRMAR = {
-  ST, SE, GPS, suRel, suAss, get ETI() { return ETI; }, get CAM() { return CAM; },
+  ST, SE, GPS, suRel, suAss, get ETI() { return ETI; }, get CAM() { return CAM; }, get VIE() { return VIE; },
   finta(lat, lon, quota, direzione = 0, inclinazione = 0) {
     if (ST.modo !== 'live') entra('live');
     GPS.ha = false;
@@ -780,7 +817,7 @@ window.SRMAR = {
     await caricaDati();
     $('#logo').src = $('#logo2').src = D.logo;
     const ico = document.createElement('link'); ico.rel = 'icon'; ico.href = D.logo; document.head.appendChild(ico);
-    avviaGL(); creaEtichette(); requestAnimationFrame(fotogramma);
+    avviaGL(); creaEtichette(); creaVie(); requestAnimationFrame(fotogramma);
   } catch (e) { errore('Non riesco a preparare la scena: ' + e.message); $('#b-avvia').disabled = true; $('#b-demo').disabled = true; }
   try { if ('serviceWorker' in navigator && location.protocol === 'https:' && window.top === window) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
 })();
