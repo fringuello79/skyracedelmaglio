@@ -65,7 +65,7 @@ button{font:inherit;color:inherit}
   padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 #pannello[hidden]{display:none}
 @media (orientation:landscape){#pannello{width:min(430px,calc(100% - var(--dx) - var(--sx)))}}
-@media (orientation:landscape) and (max-height:520px){#pannello{width:min(680px,calc(100% - var(--dx) - var(--sx)));display:grid;grid-template-columns:1fr 1fr;column-gap:18px;row-gap:9px;align-items:start}}
+@media (orientation:landscape) and (max-height:520px){#pannello{width:min(680px,calc(100% - var(--dx) - var(--sx)));display:grid;grid-template-columns:1fr 1fr;column-gap:18px;row-gap:7px;align-items:start;padding-top:8px;padding-bottom:9px}}
 .riga{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
 .riga>span{font:500 10.5px var(--f-display);letter-spacing:.12em;text-transform:uppercase;opacity:.75;width:100%}
 .tinta{width:28px;height:28px;border-radius:50%;border:2px solid rgba(0,0,0,.35);padding:0;cursor:pointer;box-shadow:0 0 0 1px var(--filo)}
@@ -75,6 +75,9 @@ button{font:inherit;color:inherit}
 .punto[aria-pressed="true"]{box-shadow:0 0 0 2px var(--avorio)}
 .pill{height:30px;border-radius:15px;border:1px solid var(--filo);background:transparent;cursor:pointer;font:500 12px var(--f-display);letter-spacing:.06em;text-transform:uppercase;padding:0 11px}
 .pill[hidden]{display:none}
+#quota-ft{height:30px;width:112px;border-radius:15px;border:1px solid var(--filo);background:rgba(0,0,0,.28);color:var(--avorio);font:500 16px var(--f-display);padding:0 10px;font-variant-numeric:tabular-nums;-moz-appearance:textfield;appearance:textfield}
+#quota-ft::-webkit-outer-spin-button,#quota-ft::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#quota-ft::placeholder{color:rgba(243,239,226,.55);font-size:12px;letter-spacing:.04em}
 .pill[aria-pressed="true"]{background:var(--avorio);color:var(--bosco);border-color:var(--avorio)}
 #stato{position:fixed;left:50%;bottom:var(--giu);transform:translateX(-50%);max-width:calc(100% - 24px);
   background:rgba(12,31,20,.46);border:1px solid rgba(243,239,226,.14);border-radius:13px;padding:3px 10px 4px;font:400 12px/1.25 var(--f-display);letter-spacing:.04em;
@@ -103,6 +106,11 @@ button{font:inherit;color:inherit}
   <div class="riga"><span>Allineamento</span>
     <button class="pill" id="t-bussola" type="button" aria-pressed="false">Bussola bloccata</button>
     <button class="pill" id="t-azzera" type="button">Azzera</button>
+  </div>
+  <div class="riga" id="quota"><span id="quota-t">Quota</span>
+    <input id="quota-ft" type="number" inputmode="numeric" min="0" max="30000" step="10" placeholder="ft altimetro" aria-label="Quota letta sull'altimetro, in piedi">
+    <button class="pill" id="t-quota" type="button">Applica</button>
+    <button class="pill" id="t-quota-gps" type="button" aria-pressed="true">Solo GPS</button>
   </div>
   <div class="riga">
     <button class="pill" id="t-pieno" type="button" hidden>Schermo intero</button>
@@ -160,6 +168,7 @@ button{font:inherit;color:inherit}
       <li><b>Trascina con un dito</b> per far combaciare il percorso con la montagna: la bussola del telefono sbaglia spesso di qualche grado. Mentre trascini compare il profilo delle creste.</li>
       <li><b>Con due dita</b> pizzica per adattare la scala alla fotocamera e ruota per raddrizzare l'orizzonte. La scala resta salvata sul telefono.</li>
       <li><b>Bussola</b>: dopo l'allineamento a mano resta bloccata e lavora solo il giroscopio. Dal menu in alto a destra la riattivi.</li>
+      <li><b>Quota</b>: viene dal GPS del telefono. Nel menu puoi scrivere i piedi letti sull'altimetro: la differenza resta come correzione, mentre salite e discese le segue il GPS.</li>
       <li><b>In aereo</b> allinea in volo livellato: in virata l'orizzonte del telefono sbanda e il percorso si sposta finché non torni dritto.</li>
       <li>Dal menu scegli quali <b>percorsi</b> vedere (Skyrace del Maglio, L'Alba dei Marsi 21 e 12 km): il nome li accende o spegne, il pallino ne sceglie il colore.</li>
       <li>Il tratto coperto dalla montagna non si vede, come dal vero. Dal menu, «Tratti nascosti» lo mostra in trasparenza. I lampi sul tracciato corrono nel senso di gara.</li>
@@ -200,6 +209,7 @@ const memo = {
 // ---------- stato ----------
 const ST = {
   modo: 'attesa',                 // attesa | live | demo
+  quotaCorr: null, quotaFissa: null,   // quota dall'altimetro: correzione sul GPS (m) oppure valore fisso se il GPS non la da'
   modifica: 'srm',                // percorso a cui si applica la scelta del colore
   spessore: +memo.leggi('spessore', 5),
   fov: +memo.leggi('fov', FOV_BASE),
@@ -487,7 +497,7 @@ function orientamento(dt) {               // quaternione camera -> mondo, oppure
 }
 
 // ---------- sensori: posizione ----------
-const GPS = { ha: false, E: 0, N: 0, alt: 0, vE: 0, vN: 0, t: 0, acc: NaN, vel: 0, mostra: null, lat: 0, lon: 0, grezza: null };
+const GPS = { ha: false, qGps: NaN, precQ: NaN, E: 0, N: 0, alt: 0, vE: 0, vN: 0, t: 0, acc: NaN, vel: 0, mostra: null, lat: 0, lon: 0, grezza: null };
 function suPosizione(p) {
   const c = p.coords, [E, N] = mondoDaLatLon(c.latitude, c.longitude), ora = performance.now();
   let vE = 0, vN = 0;
@@ -496,7 +506,11 @@ function suPosizione(p) {
   const vel = Math.hypot(vE, vN), g = suolo(E, N);
   let alt = c.altitude; GPS.grezza = alt;
   if (alt != null && ANDROID) alt -= GEOIDE;
-  if (alt == null || isNaN(alt)) alt = (isNaN(g) ? 720 : g) + 1.7;
+  const haQ = alt != null && !isNaN(alt);
+  GPS.qGps = haQ ? (isNaN(GPS.qGps) ? alt : GPS.qGps + (alt - GPS.qGps) * 0.35) : NaN; GPS.precQ = c.altitudeAccuracy;   // quota GPS lisciata
+  if (haQ && ST.quotaCorr != null) alt = Math.max(alt + ST.quotaCorr, isNaN(g) ? -1e9 : g + 2);     // altimetro: il GPS segue salite e discese, la correzione resta
+  else if (!haQ && ST.quotaFissa != null) alt = ST.quotaFissa;
+  else if (!haQ) alt = (isNaN(g) ? 720 : g) + 1.7;
   else if (!isNaN(g)) { if (vel > 25) alt = Math.max(alt, g + 2); else if (alt < g + 60) alt = g + 1.7; }   // a piedi: occhi a 1,7 m dal terreno
   Object.assign(GPS, { ha: true, E, N, alt, vE, vN, t: ora, acc: c.accuracy, vel, lat: c.latitude, lon: c.longitude });
 }
@@ -650,7 +664,8 @@ function aggiornaStato() {
   if (!GPS.ha) { el.textContent = 'Cerco la posizione GPS…'; return; }
   if (!SE.rel) { el.textContent = 'Aspetto i sensori di movimento…'; return; }
   const accesi = VIE.filter(v => v.on), q = GPS.mostra ? GPS.mostra[1] : GPS.alt;
-  if (!accesi.length) { el.innerHTML = `Nessun percorso acceso · quota ${it(Math.round(q))} m`; return; }
+  const quota = (GPS.vel > 25 || ST.quotaCorr != null || ST.quotaFissa != null) ? `${it(Math.round(q / 0.3048 / 10) * 10)} ft` : `${it(Math.round(q))} m`;
+  if (!accesi.length) { el.innerHTML = `Nessun percorso acceso · quota ${quota}`; return; }
   let best = 1e18, km = 0, chi = accesi[0];
   for (const v of accesi) for (let i = 0, R = v.buf; i < v.nseg; i++) {
     const ax = R[i * 4], an = -R[i * 4 + 2], bx = R[i * 4 + 4], bn = -R[i * 4 + 6], dx = bx - ax, dn = bn - an, l2 = dx * dx + dn * dn;
@@ -659,7 +674,7 @@ function aggiornaStato() {
   }
   const d = Math.sqrt(best), cosa = accesi.length > 1 || chi.id !== 'srm' ? chi.breve : 'Percorso';
   const dove = d < 35 ? `<b>Sei sul percorso</b>${cosa === 'Percorso' ? '' : ' ' + chi.breve} · km ${it(km, 1)}` : d < 1000 ? `${cosa} a <b>${it(Math.round(d / 10) * 10)} m</b>` : `${cosa} a <b>${it(d / 1000, 1)} km</b>`;
-  el.innerHTML = `${dove} · quota ${it(Math.round(q))} m · ±${it(Math.round(GPS.acc))} m`;
+  el.innerHTML = `${dove} · quota ${quota}${ST.quotaCorr != null || ST.quotaFissa != null ? ' (altimetro)' : ''} · ±${it(Math.round(GPS.acc))} m`;
   if (d > 80000 && !aggiornaStato.detto) { aggiornaStato.detto = true; avvisa(`Sei a ${it(d / 1000)} km dal percorso: da qui il tracciato è troppo lontano per vederlo. Ricaricando la pagina trovi la demo.`, 9000); }
 }
 setInterval(aggiornaStato, 500);
@@ -671,7 +686,7 @@ function diagnostica() {
 bussola ${f(SE.bussola)} ±${f(SE.prec)} · corr ${f(SE.fix)}° ${SE.blocco ? 'BLOCCATA' : 'auto'} · ass ${SE.haAss ? 'sì' : 'no'}
 mano: dir ${f(ST.yaw / RAD)} alt ${f(ST.pitch / RAD)} rollio ${f(ST.roll / RAD)}
 video ${video.videoWidth}×${video.videoHeight} · fov ${f(ST.fov)}° → vert ${CAM ? f(CAM.fovy / RAD) : '—'}°
-gps ${GPS.ha ? GPS.lat.toFixed(5) + ' ' + GPS.lon.toFixed(5) : '—'} · quota ${f(GPS.grezza)} → ${f(GPS.alt)} · ${f(GPS.vel * 3.6)} km/h`;
+gps ${GPS.ha ? GPS.lat.toFixed(5) + ' ' + GPS.lon.toFixed(5) : '—'} · quota ${f(GPS.grezza)} ±${f(GPS.precQ)} → ${f(GPS.alt)} corr ${f(ST.quotaCorr)} · ${f(GPS.vel * 3.6)} km/h`;
 }
 setInterval(diagnostica, 300);
 
@@ -753,6 +768,28 @@ $('#t-azzera').onclick = () => { ST.yaw = ST.pitch = ST.roll = 0; ST.fov = FOV_B
 $('#t-aiuto').onclick = () => { menu(false); $('#aiuto').hidden = false; };
 $('#b-chiudi').onclick = () => { $('#aiuto').hidden = true; };
 $('#b-diag').onclick = () => { ST.diag = !ST.diag; $('#aiuto').hidden = true; diagnostica(); };
+// quota dall'altimetro: si scrivono i piedi letti in cabina; la differenza col GPS resta come correzione
+const piedi = m => it(Math.round(m / 0.3048 / 10) * 10);
+function aggiornaQuota() {
+  const t = $('#quota-t'), man = ST.quotaCorr != null || ST.quotaFissa != null;
+  $('#t-quota-gps').setAttribute('aria-pressed', man ? 'false' : 'true');
+  if (ST.modo !== 'live') { t.textContent = 'Quota'; return; }
+  const gps = isNaN(GPS.qGps) ? 'il GPS non dà la quota' : `GPS ${piedi(GPS.qGps)} ft${GPS.precQ > 0 ? ' ±' + piedi(GPS.precQ) : ''}`;
+  t.textContent = 'Quota · ' + gps + (ST.quotaCorr != null ? ` · altimetro ${ST.quotaCorr >= 0 ? '+' : '−'}${piedi(Math.abs(ST.quotaCorr))}` : ST.quotaFissa != null ? ` · fissa ${piedi(ST.quotaFissa)}` : '');
+}
+setInterval(aggiornaQuota, 1000);
+function applicaQuota() {
+  const ft = parseFloat($('#quota-ft').value);
+  if (ST.modo !== 'live') { avvisa('La quota si imposta con la fotocamera accesa.'); return; }
+  if (!(ft >= 0 && ft <= 30000)) { avvisa('Scrivi la quota in piedi letta sull\'altimetro, per esempio 7500.'); return; }
+  const m = ft * 0.3048;
+  if (isNaN(GPS.qGps)) { ST.quotaFissa = m; ST.quotaCorr = null; avvisa('Il GPS non dà la quota: uso ' + piedi(m) + ' ft fissi. Aggiornala se sali o scendi.', 7000); }
+  else { ST.quotaCorr = m - GPS.qGps; ST.quotaFissa = null; avvisa(`Quota dall'altimetro: ${ST.quotaCorr >= 0 ? '+' : '−'}${piedi(Math.abs(ST.quotaCorr))} ft rispetto al GPS. Salite e discese le segue il GPS.`, 7000); }
+  GPS.alt = isNaN(GPS.qGps) ? m : GPS.qGps + ST.quotaCorr; $('#quota-ft').blur(); aggiornaQuota(); aggiornaStato();
+}
+$('#t-quota').onclick = applicaQuota;
+$('#quota-ft').addEventListener('keydown', e => { if (e.key === 'Enter') applicaQuota(); });
+$('#t-quota-gps').onclick = () => { ST.quotaCorr = ST.quotaFissa = null; $('#quota-ft').value = ''; aggiornaQuota(); if (ST.modo === 'live') avvisa('Quota di nuovo dal solo GPS.', 3000); };
 const radice = document.documentElement, pienoOk = !!(radice.requestFullscreen && document.fullscreenEnabled);
 $('#t-pieno').hidden = !pienoOk;
 $('#t-pieno').onclick = () => { try { (document.fullscreenElement ? document.exitFullscreen() : radice.requestFullscreen({ navigationUI: 'hide' })).catch(() => {}); } catch (e) {} };
